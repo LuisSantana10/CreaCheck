@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Creatina</title>
 <link rel="icon" href="data:,">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Creatina">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Sora:wght@600;700&display=swap">
@@ -25,10 +30,14 @@ h1.done{color:var(--ok)}
 .me{width:44px;height:44px;border:0;background:none;color:var(--text);display:grid;place-items:center;cursor:pointer;border-radius:50%;padding:0}
 .me svg{width:28px;height:28px}
 .me:active{opacity:.6}
-.pop{position:absolute;top:50px;right:0;width:260px;background:var(--card);border-radius:20px;padding:18px;box-shadow:0 8px 30px rgba(0,0,0,.18);z-index:5}
+.pop{position:absolute;top:50px;right:0;width:min(300px,calc(100vw - 40px));background:var(--card);border-radius:20px;padding:18px;box-shadow:0 8px 30px rgba(0,0,0,.18);z-index:5}
 .pop strong{display:block;font-size:1.05rem;overflow-wrap:anywhere}
 .pop p{margin:2px 0 14px;color:var(--muted);font-size:.95rem;overflow-wrap:anywhere}
 .pop .go{height:48px;font-size:1rem}
+.push{border-top:1px solid var(--line);margin:0 0 14px;padding-top:14px}
+.push .check{margin:0 0 10px;min-height:40px}
+.push .other{margin:0 0 8px}
+.push small{display:block;color:var(--muted);font-size:.85rem;line-height:1.35}
 .guest{margin-top:32px}
 .guest .go{max-width:360px}
 main.center{min-height:100vh;min-height:calc(100svh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding-top:0;padding-bottom:0}
@@ -81,7 +90,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
 <body>
 <main>
   <div class="user" hidden>
-    <button class="me" id="me" type="button" aria-label="Conta" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></button>
+    <button class="me" id="me" type="button" aria-label="Menu" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <div class="pop" id="pop" role="dialog" aria-label="Conta" hidden></div>
   </div>
   <h1 id="status"></h1>
@@ -177,17 +186,82 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
     },0);
   });
 
+  var VAPID_PUB='BAJ6ZaggoUC3JDGE-ptoG059OxiBa5dm7fh5r8XFvYpLS8v6nSY_D7ViP0CiTrJyGAfRKwUphaL-0b7kN_ZQe3k';
+  function chaveBytes(s){
+    var b=(s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'), r=atob(b), o=new Uint8Array(r.length);
+    for(var i=0;i<r.length;i++) o[i]=r.charCodeAt(i);
+    return o;
+  }
+  function fusoLocal(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'America/Recife';}catch(e){return 'America/Recife';}}
+  async function renderPush(){
+    var box=$('push'); if(!box) return;
+    var ios=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    var instalado=navigator.standalone===true||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
+    if(ios&&!instalado){
+      box.innerHTML='<small>Para receber lembretes no iPhone, toque em Compartilhar, depois em Adicionar à Tela de Início, e abra o site por esse ícone.</small>';
+      return;
+    }
+    if(!('serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window)){
+      box.innerHTML='<small>Este navegador não permite lembretes.</small>';
+      return;
+    }
+    var hora='22:00', on=false;
+    try{
+      var r=await db.from('lembretes').select('hora').maybeSingle();
+      if(r.data&&r.data.hora) hora=String(r.data.hora).slice(0,5);
+      var reg=await navigator.serviceWorker.getRegistration();
+      var sub=reg?await reg.pushManager.getSubscription():null;
+      on=!!sub&&Notification.permission==='granted';
+    }catch(e){}
+    box.innerHTML='<label class="check"><input type="checkbox" id="pushOn"><span>Lembrete diário</span></label><div class="other" id="pushH"><input id="pushHora" type="time" aria-label="Horário do lembrete"><span>horário</span></div><small id="pushMsg"></small>';
+    var sw=$('pushOn'), hi=$('pushHora'), msg=$('pushMsg');
+    sw.checked=on; hi.value=hora; $('pushH').hidden=!on;
+    msg.textContent='Chega só se você ainda não tiver marcado o dia.';
+    sw.onchange=async function(){
+      msg.textContent=''; sw.disabled=true;
+      try{
+        if(sw.checked){
+          var perm=await Notification.requestPermission();
+          if(perm!=='granted'){sw.checked=false;msg.textContent='As notificações estão bloqueadas. Libere nas configurações do navegador para este site.';return;}
+          var reg2=await navigator.serviceWorker.register('sw.js');
+          await navigator.serviceWorker.ready;
+          var s2=await reg2.pushManager.getSubscription()||await reg2.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:chaveBytes(VAPID_PUB)});
+          var j=s2.toJSON();
+          check(await db.from('aparelhos').upsert({endpoint:j.endpoint,user_id:user.id,p256dh:j.keys.p256dh,auth:j.keys.auth}));
+          check(await db.from('lembretes').upsert({user_id:user.id,ativo:true,hora:hi.value||'22:00',fuso:fusoLocal()}));
+          $('pushH').hidden=false; msg.textContent='Lembrete ativado neste aparelho.';
+        }else{
+          var reg3=await navigator.serviceWorker.getRegistration();
+          var s3=reg3?await reg3.pushManager.getSubscription():null;
+          if(s3){check(await db.from('aparelhos').delete().eq('endpoint',s3.endpoint)); await s3.unsubscribe();}
+          var resto=await db.from('aparelhos').select('endpoint',{count:'exact',head:true});
+          if(!resto.count) check(await db.from('lembretes').update({ativo:false}).eq('user_id',user.id));
+          $('pushH').hidden=true; msg.textContent='Lembrete desativado neste aparelho.';
+        }
+      }catch(e){
+        sw.checked=!sw.checked; msg.textContent='Não foi possível salvar. Tente de novo.';
+      }finally{sw.disabled=false;}
+    };
+    hi.onchange=async function(){
+      if(!hi.value) return;
+      try{
+        check(await db.from('lembretes').upsert({user_id:user.id,ativo:true,hora:hi.value,fuso:fusoLocal()}));
+        msg.textContent='Horário salvo.';
+      }catch(e){msg.textContent='Não foi possível salvar o horário.';}
+    };
+  }
   $('login').addEventListener('click',function(){
     db.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});
   });
   $('me').addEventListener('click',function(e){
     e.stopPropagation(); var p=$('pop');
     if(p.hidden){
-      p.innerHTML='<strong></strong><p></p><button class="go out" id="out" type="button">Sair</button>';
+      p.innerHTML='<strong></strong><p></p><div class="push" id="push"></div><button class="go out" id="out" type="button">Sair</button>';
       var m=user.user_metadata||{};
       p.querySelector('strong').textContent=m.full_name||m.name||user.email;
       p.querySelector('p').textContent=user.email;
       $('out').onclick=function(){db.auth.signOut();};
+      renderPush();
     }
     p.hidden=!p.hidden; this.setAttribute('aria-expanded',String(!p.hidden));
   });
