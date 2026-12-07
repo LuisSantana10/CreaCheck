@@ -1,6 +1,6 @@
 {
-  "name": "Creatina",
-  "short_name": "Creatina",
+  "name": "CreaCheck",
+  "short_name": "CreaCheck",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
